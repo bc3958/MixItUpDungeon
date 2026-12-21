@@ -9,9 +9,9 @@ A chat game for Twitch streamers who use **Mix It Up** and **OBS**. Viewers join
    - **Don't** download *Source code (zip)* or *Source code (tar.gz)*. Those aren't the game package, and the installer won't work from them.
 3. *(Optional but smart)* Check the fingerprint. Under **Assets**, GitHub shows a **sha256:** code next to `MixItUpDungeon.zip`, and the release note lists it too. In File Explorer, open your **Downloads** folder, click the address bar, type `powershell` and press **Enter**. In the blue window, type `Get-FileHash MixItUpDungeon.zip` and press **Enter**. The long code under *Hash* must match. If it doesn't, don't use the file.
 
-> 🛡️ Only download the game from this page. Never run a copy that someone sends you in chat or a DM. A changed copy could run anything on your PC.
+> Only download the game from this page. Never run a copy that someone sends you in chat or a DM. A changed copy could run anything on your PC.
 
-## 🛠️ Install (first time)
+## Install (first time)
 
 1. **Unblock the zip:** right-click `MixItUpDungeon.zip`, then click **Properties**. At the bottom, tick **Unblock** and click **OK**. If there's no Unblock box, that's fine.
 2. Right-click the zip, click **Extract All...**, then click **Extract**.
@@ -21,7 +21,7 @@ A chat game for Twitch streamers who use **Mix It Up** and **OBS**. Viewers join
 
 If Windows blocks the installer (Smart App Control), **don't** turn Smart App Control off. The checklist's section *"If Windows blocks the installer"* shows how to copy the folder by hand instead.
 
-## 🔄 Update to a new version
+##  Update to a new version
 
 1. Download the newest `MixItUpDungeon.zip` from **[Releases](../../releases/latest)** (under **Assets**, as above).
 2. Unblock it, extract it, and double-click **`Installer and Updater`**.
@@ -31,12 +31,12 @@ If Windows blocks the installer (Smart App Control), **don't** turn Smart App Co
 
 Every change is listed in `CHANGELOG.md` inside the zip.
 
-## ❓ Help
+##  Help
 
 - Open `START HERE - Setup Checklist.html` and look at **Troubleshooting** near the bottom.
 - In chat, `!raidreset diag` runs a health check and `!raidreset test` runs the self-test.
 - Still stuck? Ask in the Discord where you found this link.
 
-## 🔑 Your keys stay yours
+##  Your keys stay yours
 
 The zip never contains anyone's Neocities API key or passwords. If you set up the optional stats website, you put **your own** key in your own `config.txt`. Never share that file.
