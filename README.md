@@ -1,8 +1,8 @@
-# ⚔️ Mix It Up Dungeon Raid
+#  Mix It Up Dungeon Raid
 
 A chat game for Twitch streamers who use **Mix It Up** and **OBS**. Viewers join raids, fight bosses, go on adventures, collect gear and climb the leaderboard. Everything shows on stream as a paper-cut-out overlay.
 
-## 📦 Download
+## Download
 
 1. Click **[Releases](../../releases/latest)** (or the newest version on the right side of this page).
 2. Scroll down to **Assets** and click **`MixItUpDungeon.zip`**.
