@@ -153,7 +153,8 @@ function Stop-WithMessage([string[]]$lines) {
 function Ask-YesNo([string]$q) {
   Write-Host "  $q (Y/N) " -NoNewline
   while ($true) {
-    try { $k = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown').Character } catch { $k = (Read-Host).Trim() }
+    if ([Console]::IsInputRedirected) { $k = "$([Console]::In.ReadLine())".Trim(); if (-not $k) { $k = 'N' } }   # no keyboard (a test run)
+    else { try { $k = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown').Character } catch { $k = (Read-Host).Trim() } }
     $k = "$k".ToUpper()
     if ($k.StartsWith('Y')) { Write-Host 'Y'; return $true }
     if ($k.StartsWith('N')) { Write-Host 'N'; return $false }
