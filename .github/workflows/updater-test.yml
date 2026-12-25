@@ -1,0 +1,18 @@
+name: Updater test
+on:
+  push:
+    branches: [claude/project-thread-jp3a54]
+concurrency: { group: updater-test, cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test with Windows PowerShell 5.1
+        shell: cmd
+        run: |
+          curl -sSfL -o "%RUNNER_TEMP%\game.zip" https://github.com/bc3958/MixItUpDungeon/releases/download/v3.7.68/MixItUpDungeon.zip
+          powershell -NoProfile -ExecutionPolicy Bypass -File updater-test\test-updater.ps1 -Zip "%RUNNER_TEMP%\game.zip" -Updater updater-test\updater.ps1
