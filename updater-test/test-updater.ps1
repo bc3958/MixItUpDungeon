@@ -205,7 +205,15 @@ try {
     New-Item -ItemType Directory -Force -Path (Split-Path $real) | Out-Null
     $d = New-Game '3.7.68'; Move-Item -LiteralPath (Join-Path $d 'MixItUpDungeon') -Destination $real
     [IO.File]::WriteAllText((Join-Path $real 'Update Dungeon Raid.bat'), $oldBtn)
-    $n1 = Make-Release '9.0.0' 'click1'; $n2 = Make-Release '9.1.0' 'click2'
+    $n1 = Make-Release '9.0.0' 'click1'
+    # robocopy skips a file with the same size and time. Two pretend releases made within 2 seconds (the step of times in a zip) would look the same to it.
+    $e1 = (Get-Item -LiteralPath (Join-Path $root 'rel-click1/MixItUpDungeon/source/engine.cs')).LastWriteTime
+    Start-Sleep -Seconds 4; $n2 = Make-Release '9.1.0' 'click2'
+    $e2 = (Get-Item -LiteralPath (Join-Path $root 'rel-click2/MixItUpDungeon/source/engine.cs')).LastWriteTime
+    Write-Host "engine.cs times: $($e1.ToString('HH:mm:ss.f')) and $($e2.ToString('HH:mm:ss.f')), 4 seconds of it waited"
+    $s1 = Join-Path $root 'rc1'; $s2 = Join-Path $root 'rc2'; New-Item -ItemType Directory $s1, $s2 | Out-Null
+    [IO.File]::WriteAllText("$s1\a.txt", 'one'); [IO.File]::WriteAllText("$s2\a.txt", 'two'); (Get-Item "$s2\a.txt").LastWriteTime = (Get-Item "$s1\a.txt").LastWriteTime
+    & robocopy $s2 $s1 /E | Out-Null; Write-Host "robocopy over a file of the same size and time gives: $([IO.File]::ReadAllText("$s1\a.txt"))"
     function Click([string]$button, [string[]]$keys) {
       $ErrorActionPreference = 'Continue'; $r = ($keys | & cmd /c "`"$(Join-Path $real $button)`"" 2>&1 | Out-String); $script:code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'; return $r
     }
