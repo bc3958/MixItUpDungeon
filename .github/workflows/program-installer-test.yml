@@ -1,0 +1,23 @@
+name: Program installer test
+on:
+  push:
+    branches: [claude/project-thread-n9f7w3]
+concurrency: { group: program-installer-test, cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [test-updater, test-program-install]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the released game
+        shell: powershell
+        run: Invoke-WebRequest -UseBasicParsing -OutFile "$env:RUNNER_TEMP\game.zip" https://github.com/bc3958/MixItUpDungeon/releases/download/v3.7.69/MixItUpDungeon.zip
+      - name: Test with Windows PowerShell 5.1
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File updater-test\${{ matrix.test }}.ps1 -Zip "%RUNNER_TEMP%\game.zip" -Updater updater-test\updater.ps1
