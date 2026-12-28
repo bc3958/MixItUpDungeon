@@ -582,11 +582,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $DEST 'source\engine.cs'))) { Stop-W
 # The files for Mix It Up aren't needed any more. They are in the backup, so they move out of the game folder.
 # Anything the streamer added to these folders stays.
 if ($BAK) {
-  foreach ($pair in @(@('scripts', '*.cs'), @('mixitup-commands', '*.miucommand'))) {
+  foreach ($pair in @(@('scripts', '[0-9]-*.cs'), @('mixitup-commands', '[0-9][0-9] *.miucommand'))) {
     try {
       $dir = Join-Path $DEST $pair[0]
       if (-not (Test-Path -LiteralPath $dir)) { continue }
-      Get-ChildItem -LiteralPath $dir -File -Filter $pair[1] | Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $BAK $pair[0]) $_.Name) } | Remove-Item -Force
+      Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -like $pair[1] -and (Test-Path -LiteralPath (Join-Path (Join-Path $BAK $pair[0]) $_.Name)) } | Remove-Item -Force
       if (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) { Remove-Item -LiteralPath $dir -Force }
     } catch { }
   }
