@@ -1,8 +1,9 @@
 # Lurk and Loot installer and updater (v3.7.70). "Installer and Updater.bat" runs:  updater.ps1 -Install <the extracted MixItUpDungeon folder>
-# One window does everything: checks the files, closes and reopens Mix It Up (asks first), backs up the old game files,
-# copies the new ones, adds new settings to config.txt, uploads the new website page to YOUR OWN Neocities site
-# (only when your config.txt has your key; the key is never shown or copied anywhere), says which Mix It Up commands
-# need importing again, packs old backups (keeps the newest 10), and tells the overlay to refresh itself.
+# One window does everything: checks the files, checks that Windows lets the program run, closes and reopens the program
+# (asks first), backs up the old game files, copies the new ones, adds new settings to config.txt, uploads the new website
+# page to YOUR OWN Neocities site (only when your config.txt has your key; the key is never shown or copied anywhere),
+# packs old backups (keeps the newest 10), and tells the overlay to refresh itself.
+# Until v3.7.69 the game ran inside Mix It Up. The first update from there also moves its old files into the backup.
 # The loading bar is only for show: it moves at a random pace so people notice the window. The real work runs at its
 # normal speed in between, and the bar only reaches 100% when everything is really done.
 # It never touches config.txt values, players.txt, log.txt or SETUP-LOG.md, and never deletes anything that isn't backed up.
@@ -11,15 +12,14 @@
 # "Update Lurk and Loot.bat" (the installer writes it into the game folder) runs:  updater.ps1 -Update
 # It downloads the newest released zip, checks its fingerprint in two places, and then runs that zip's own -Install.
 #
-# Older helper modes are kept:  -VersionOf <engine.cs>   -FixPaths <game folder>   -Dest/-Bak/-Old (update notes only)
-# Test switches: -DocsOverride <folder> (pretend Documents), -NoApps (skip Mix It Up and the network), -NoPause.
-param([string]$Install, [string]$Dest, [string]$Bak, [string]$Old, [string]$VersionOf, [string]$FixPaths,
+# Older helper modes are kept:  -VersionOf <engine.cs>   -Dest/-Bak/-Old (update notes only)
+# Test switches: -DocsOverride <folder> (pretend Documents), -NoApps (skip other programs and the network), -NoPause.
+param([string]$Install, [string]$Dest, [string]$Bak, [string]$Old, [string]$VersionOf,
       [switch]$Update, [string]$DocsOverride, [switch]$NoApps, [switch]$NoPause)
 $ErrorActionPreference = 'Stop'
 # v3.7.64: no blue PowerShell progress box. Packing old backups and the web checks used to flash one over the window,
 # which looked alarming. The plain loading bar below is the only progress display.
 $ProgressPreference = 'SilentlyContinue'
-$Placeholder = 'C:\\Users\\YOURNAME\\Documents\\MixItUpDungeon'
 $KeepBackups = 10
 # Where "Update Lurk and Loot" gets new versions, and the website that must show the same fingerprint. Both are fixed
 # here on purpose (not read from config.txt or from each other), so one changed place can't send anyone to a fake file.
@@ -37,20 +37,6 @@ function EngineVersion([string]$file) {
   if (-not (Test-Path -LiteralPath $file)) { return '0.0' }
   $vm = Select-String -LiteralPath $file -Pattern 'Version = "([0-9.]+)"' | Select-Object -First 1
   if ($vm) { return $vm.Matches[0].Groups[1].Value } else { return '0.0' }
-}
-# The command imports ship with a placeholder folder; this PC's real game folder goes in instead.
-function WithRealPath([string]$text, [string]$game) { return $text.Replace($Placeholder, ($game.TrimEnd('\')).Replace('\', '\\')) }
-function Fix-Paths([string]$game) {
-  Get-ChildItem -LiteralPath (Join-Path $game 'mixitup-commands') -Filter '*.miucommand' -ErrorAction SilentlyContinue | ForEach-Object {
-    $t = [IO.File]::ReadAllText($_.FullName)
-    if ($t.Contains($Placeholder)) { [IO.File]::WriteAllText($_.FullName, (WithRealPath $t $game), (New-Object System.Text.UTF8Encoding($false))) }
-  }
-}
-# A command import without the parts that change on every build: random action ids and the patch number of the
-# version (the game only asks for a re-import when MAJOR.MINOR changes). What's left differs only on real changes.
-function NormCmd([string]$t) {
-  $t = $t -replace '"ID":\s*"[0-9a-fA-F-]{36}"', '"ID":""'
-  return ($t -replace '(\d+\.\d+)\.\d+', '$1')
 }
 # Reads one setting from config.txt ('' when missing). Used for the website key and the update check address.
 function CfgValue([string]$cfg, [string]$key) {
@@ -89,7 +75,7 @@ function Web-Text([string]$url) {
 # Writes the Update button into the game folder. An unchanged file is left alone, because it may be the one running now.
 function Write-UpdateButton([string]$game) {
   $lines = @('@echo off', 'rem Lurk and Loot: downloads, checks and installs the newest version. Your heroes and settings are kept.',
-    'title Lurk and Loot for Mix It Up - Update',
+    'title Lurk and Loot - Update',
     'if not exist "%~dp0source\updater.ps1" (echo The game files are missing next to this button. & pause & exit /b 1)',
     'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0source\updater.ps1" -Update & if errorlevel 1 (if not errorlevel 2 pause) & exit /b')
   $want = ($lines -join "`r`n") + "`r`n"
@@ -97,7 +83,7 @@ function Write-UpdateButton([string]$game) {
   if ((Test-Path -LiteralPath $p) -and ([IO.File]::ReadAllText($p) -ceq $want)) { return }
   [IO.File]::WriteAllText($p, $want, [Text.Encoding]::ASCII)
 }
-# ---- The Lurk and Loot program (plays without Mix It Up) ----
+# ---- The Lurk and Loot program ----
 $ProgramName = 'Lurk and Loot'   # the .exe in the game folder and the name of its process
 function New-Shortcut([string]$folder, [string]$name, [string]$target, [string]$about) {
   if ($DocsOverride) { $folder = $DocsOverride }   # a test run never touches the real desktop
@@ -107,15 +93,16 @@ function New-Shortcut([string]$folder, [string]$name, [string]$target, [string]$
   $s.Description = $about
   $s.Save()
 }
-# What the streamer picked at the first install: 'program' or 'mixitup' ('' = installed before there was a choice).
-function Get-Runner([string]$game) {
-  $f = Join-Path $game 'data\checks\runner.txt'
-  if (Test-Path -LiteralPath $f) { return ([IO.File]::ReadAllText($f)).Trim() } else { return '' }
-}
-function Save-Runner([string]$game, [string]$runner) {
-  $f = Join-Path $game 'data\checks\runner.txt'
-  New-Item -ItemType Directory -Force -Path (Split-Path $f) | Out-Null
-  [IO.File]::WriteAllText($f, $runner)
+# Does Windows let the program run at all? Some PCs (Smart App Control) block programs without a paid signature.
+# The program only says yes and closes again: no window, no files.
+function Test-Program([string]$exe) {
+  try {
+    $info = New-Object Diagnostics.ProcessStartInfo $exe, '--check'
+    $info.UseShellExecute = $false
+    $p = [Diagnostics.Process]::Start($info)
+    if (-not $p.WaitForExit(30000)) { $p.Kill(); return $false }
+    return ($p.ExitCode -eq 0)
+  } catch { return $false }
 }
 # The running program of this game folder. A copy started from another folder is left alone.
 function Get-Program([string]$exe) {
@@ -155,7 +142,6 @@ function Offer-Shortcut([string]$game) {
 }
 
 # ---------------------------------------------------------------- old helper modes
-if ($FixPaths) { Fix-Paths $FixPaths; exit 0 }
 if ($VersionOf) { Write-Output (EngineVersion $VersionOf); exit 0 }
 
 # ---------------------------------------------------------------- the loading bar (for show only)
@@ -323,28 +309,21 @@ function Write-UpdateNotes([string]$Dest, [string]$Bak, [string]$Old, [string[]]
     }
     if ($changed) { [IO.File]::WriteAllLines($cfg, $lines) }
   }
-  # 2. What to do in Mix It Up, and what's new, for every version after the old one.
+  # 2. What's new, for every version after the old one.
   $steps = Join-Path $Dest 'source\update-steps.txt'
-  $trig = ''
-  $imp = Join-Path $Dest 'mixitup-commands\04 Dungeon.miucommand'
-  if (Test-Path -LiteralPath $imp) { try { $j = Get-Content -LiteralPath $imp -Raw | ConvertFrom-Json; $trig = ($j.Triggers -join ' ') } catch { } }
-  $mix = New-Object System.Collections.Generic.List[string]; $news = New-Object System.Collections.Generic.List[string]; $seen = @{}
+  $news = New-Object System.Collections.Generic.List[string]
   if (Test-Path -LiteralPath $steps) {
     foreach ($l in [IO.File]::ReadAllLines($steps)) {
       if ($l.StartsWith('#') -or $l.Trim().Length -eq 0) { continue }
       $f = $l.Split('|', 3); if ($f.Count -lt 3) { continue }
       $v = Ver $f[0]
       if ($v -le $old -or $v -gt $new) { continue }
-      $txt = $f[2].Replace('{TRIGGERS}', $trig)
-      if ($f[1] -eq 'mix' -and $script:usesProgram) { $txt = 'Only if you also use Mix It Up: ' + $txt }
-      if ($f[1] -eq 'mix' -and -not $seen.ContainsKey($txt)) { $seen[$txt] = 1; $mix.Add($txt) }
-      elseif ($f[1] -eq 'new') { $news.Add($txt) }
+      if ($f[1] -eq 'new') { $news.Add($f[2]) }
     }
   }
   $out.Add("WHAT TO DO NOW")
   $n = 1
   foreach ($s in $extra) { if ($s) { $out.Add("  $n. $s"); $n++ } }
-  foreach ($s in $mix) { $out.Add("  $n. $s"); $n++ }
   if ($n -eq 1) { $out.Add("  Nothing! You're all set.") }
   foreach ($s in $after) { if ($s) { $out.Add("  - $s") } }
   if ($news.Count -gt 0) { $out.Add(""); $out.Add("WHAT'S NEW"); foreach ($s in $news) { $out.Add("  - $s") } }
@@ -365,7 +344,7 @@ function Write-UpdateNotes([string]$Dest, [string]$Bak, [string]$Old, [string[]]
   return $out
 }
 if ($Dest -and -not $Install) {
-  $o = Write-UpdateNotes $Dest $Bak $Old @('Open Mix It Up again (always restart it after an update).', "In OBS, right-click the overlay source, choose Properties, then 'Refresh cache of current page'.") @()
+  $o = Write-UpdateNotes $Dest $Bak $Old @('Open Lurk and Loot again.', "In OBS, right-click the overlay source, choose Properties, then 'Refresh cache of current page'.") @()
   foreach ($l in $o) { Write-Host "  $l" }
   exit 0
 }
@@ -374,15 +353,15 @@ if ($Update) {
   $game = (Split-Path $PSScriptRoot -Parent).TrimEnd('\', '/')
   $byHand = @('To update by hand instead, download MixItUpDungeon.zip from this page and run its Installer and Updater:', $ReleasePage)
   Write-Host ''
-  Write-Host '  Lurk & Loot for Mix It Up' -ForegroundColor Cyan
-  Write-Host '  --------------------------'
+  Write-Host '  Lurk & Loot' -ForegroundColor Cyan
+  Write-Host '  -----------'
   if ("$($ExecutionContext.SessionState.LanguageMode)" -ne 'FullLanguage') {
     Stop-WithMessage (@("Windows security on this PC doesn't let the Update button work. Nothing was changed.") + $byHand)
   }
   $docs = $DocsOverride
   if (-not $docs) { $docs = [Environment]::GetFolderPath('MyDocuments') }
   if ([IO.Path]::GetFullPath($game) -ine [IO.Path]::GetFullPath((Join-Path $docs 'MixItUpDungeon')).TrimEnd('\', '/')) {
-    Stop-WithMessage @('This is a copy of the game, not the one Mix It Up uses. Nothing was changed.', 'Use the Update button in your Documents folder, inside MixItUpDungeon.')
+    Stop-WithMessage @('This is a copy of the game, not the one in your Documents folder. Nothing was changed.', 'Use the Update button in your Documents folder, inside MixItUpDungeon.')
   }
   $have = EngineVersion (Join-Path $game 'source\engine.cs')
   Write-Host "  You have version $have. Looking for a newer one..."
@@ -485,15 +464,13 @@ if (-not $Install) { Write-Host 'Run "Installer and Updater" instead of this fil
 
 # ================================================================ -Install: the whole install or update
 $SRC = $Install.TrimEnd('\', '/')
-try { $Host.UI.RawUI.WindowTitle = 'Lurk and Loot for Mix It Up - Installer and Updater' } catch { }
+try { $Host.UI.RawUI.WindowTitle = 'Lurk and Loot - Installer and Updater' } catch { }
 Write-Host ''
-Write-Host '  Lurk & Loot for Mix It Up' -ForegroundColor Cyan
-Write-Host '  --------------------------'
+Write-Host '  Lurk & Loot' -ForegroundColor Cyan
+Write-Host '  -----------'
 
 # 1. Every file the game needs must be here before anything is copied.
-$need = @('source\engine.cs', 'overlay.html', 'START HERE - Setup Checklist.html', 'mixitup-commands\01 Dungeon Portal Timer.miucommand',
-  'mixitup-commands\02 Join Raid.miucommand', 'mixitup-commands\03 Adventure.miucommand', 'mixitup-commands\04 Dungeon.miucommand',
-  'mixitup-commands\05 Raid Reset (mods).miucommand')
+$need = @('source\engine.cs', 'overlay.html', 'START HERE - Setup Checklist.html', ($ProgramName + '.exe'))
 $missing = @($need | Where-Object { -not (Test-Path -LiteralPath (Join-Path $SRC $_)) })
 if ($missing.Count -gt 0) {
   Stop-WithMessage (@('Some game files are missing, so nothing was installed:') + @($missing | ForEach-Object { "  MISSING: $_" }) +
@@ -506,7 +483,6 @@ if (-not $docs) { $docs = [Environment]::GetFolderPath('MyDocuments') }
 if (-not $docs) { $docs = Join-Path $env:USERPROFILE 'Documents' }
 $DEST = Join-Path $docs 'MixItUpDungeon'
 if ([IO.Path]::GetFullPath($SRC).TrimEnd('\', '/') -ieq [IO.Path]::GetFullPath($DEST).TrimEnd('\', '/')) {
-  Fix-Paths $DEST
   Stop-WithMessage @('The game is already in your Documents folder:', $DEST, 'Nothing to copy. Open "START HERE - Setup Checklist.html" in that folder to continue.')
 }
 $isUpdate = Test-Path -LiteralPath (Join-Path $DEST 'source\engine.cs')
@@ -514,10 +490,18 @@ $oldVer = ''; $newVer = EngineVersion (Join-Path $SRC 'source\engine.cs')
 if ($isUpdate) { $oldVer = EngineVersion (Join-Path $DEST 'source\engine.cs'); Write-Host "  Updating Lurk & Loot from $oldVer to $newVer." }
 else { Write-Host "  Installing Lurk & Loot $newVer into:"; Write-Host "  $DEST" }
 Write-Host ''
+$programExe = Join-Path $DEST ($ProgramName + '.exe')
+$moving = $isUpdate -and -not (Test-Path -LiteralPath $programExe)   # until now this game ran inside Mix It Up
+if (-not (Test-Program (Join-Path $SRC ($ProgramName + '.exe')))) {
+  $keep = 'Nothing was installed.'
+  if ($isUpdate) { $keep = "Nothing was changed. Your game stays on $oldVer and keeps working." }
+  Stop-WithMessage @("Windows doesn't let the Lurk and Loot program run on this PC.", $keep,
+    'What to try is in "START HERE - Setup Checklist": search for "If Windows blocks".')
+}
 
-# 3. Mix It Up must restart to load the new game: close it now (politely, so it saves) and reopen it at the end.
+# 3. Moving out of Mix It Up: a portal it opened must not go on next to the program, so it restarts once.
 $miuPath = ''; $closedMiu = $false; $miuStillOpen = $false
-if ($isUpdate -and -not $NoApps) {
+if ($moving -and -not $NoApps) {
   $miu = @(Get-Process -Name 'MixItUp' -ErrorAction SilentlyContinue)
   if ($miu.Count -gt 0) {
     try { $miuPath = $miu[0].Path } catch { }
@@ -531,14 +515,10 @@ if ($isUpdate -and -not $NoApps) {
       }
       $closedMiu = $true
     } else { $miuStillOpen = $true }
-  } else {
-    Write-Host "  Mix It Up isn't open, so it stays closed: this updater only reopens Mix It Up when it closed it itself."
-    Write-Host '  (It never closes or opens OBS.) Just open them as usual when you stream.'
   }
 }
-# 3b. The same for the Lurk and Loot program. Windows can't replace it while it is open.
-$programExe = Join-Path $DEST ($ProgramName + '.exe')
-$runner = Get-Runner $DEST; $reopenProgram = $false
+# 3b. Windows can't replace the program while it is open.
+$reopenProgram = $false
 if ($isUpdate -and -not $NoApps) {
   $running = Get-Program $programExe
   if ($running.Count -gt 0) {
@@ -546,35 +526,15 @@ if ($isUpdate -and -not $NoApps) {
       Stop-WithMessage @('Lurk and Loot has to be closed for the update. Nothing was changed.', 'Run the update again when you are done streaming.')
     }
     if (-not (Close-Program $running)) { Stop-WithMessage @("Lurk and Loot didn't close. Nothing was changed.", 'Close it by hand, then run the update again.') }
-    $reopenProgram = $true; $runner = 'program'
+    $reopenProgram = $true
   }
 }
-if (-not $isUpdate -and (Test-Path -LiteralPath (Join-Path $SRC ($ProgramName + '.exe')))) {
-  Write-Host '  There are two ways to play:'
-  Write-Host '    Y = the Lurk and Loot program. You sign in with Twitch and you are done.'
-  Write-Host '    N = Mix It Up. You add 5 commands and a timer to it yourself.'
-  if (Ask-YesNo 'Use the Lurk and Loot program?') { $runner = 'program' } else { $runner = 'mixitup' }
-}
-$script:usesProgram = $runner -eq 'program'
 Write-Host ''
 Write-Host "  Please don't close this window! It tells you when it's done." -ForegroundColor Yellow
 Write-Host ''
-Bar 4 'Getting ready...'
+Bar 10 'Getting ready...'
 
-# 4. Which Mix It Up commands really changed (they need importing again). Checked before copying.
-$changedCmds = New-Object System.Collections.Generic.List[string]
-$newCmds = New-Object System.Collections.Generic.List[string]   # files this PC never had: nothing to delete, nothing old to replace
-if ($isUpdate) {
-  Get-ChildItem -LiteralPath (Join-Path $SRC 'mixitup-commands') -Filter '*.miucommand' | ForEach-Object {
-    $mine = Join-Path (Join-Path $DEST 'mixitup-commands') $_.Name
-    $newText = NormCmd (WithRealPath ([IO.File]::ReadAllText($_.FullName)) $DEST)
-    if (-not (Test-Path -LiteralPath $mine)) { $newCmds.Add($_.BaseName) }
-    elseif ((NormCmd ([IO.File]::ReadAllText($mine))) -ne $newText) { $changedCmds.Add($_.BaseName) }
-  }
-}
-Bar 10 'Checking your commands...'
-
-# 5. Back up the old game files (heroes and settings stay where they are).
+# 4. Back up the old game files (heroes and settings stay where they are).
 $BAK = ''
 if ($isUpdate) {
   $BAK = Join-Path (Join-Path $DEST 'old-scripts') ('before-install-' + (Get-Date -Format 'yyyy-MM-dd_HHmm'))
@@ -606,28 +566,31 @@ if ($isUpdate) {
     foreach ($f in @('START HERE - Setup Guide.html', 'START HERE - Quick Setup.html', 'Command Checklist.html', 'Full Setup Guide (advanced).html')) {
       $p = Join-Path $DEST $f; if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p -Destination (Join-Path $BAK $f) -Force }
     }
-    foreach ($pair in @(@('scripts', '*.cs'), @('mixitup-commands', '*.miucommand'))) {
-      Get-ChildItem -LiteralPath (Join-Path $DEST $pair[0]) -Filter $pair[1] -ErrorAction SilentlyContinue | ForEach-Object {
-        if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $SRC $pair[0]) $_.Name))) {
-          New-Item -ItemType Directory -Force -Path (Join-Path $BAK $pair[0]) | Out-Null
-          Move-Item -LiteralPath $_.FullName -Destination (Join-Path (Join-Path $BAK $pair[0]) $_.Name) -Force
-        }
-      }
-    }
   } catch {
     Stop-WithMessage @('The backup of your old game files failed, so NOTHING was changed.', "($($_.Exception.Message))",
-      'Close Mix It Up and anything that has a game file open, then run Installer and Updater again.')
+      'Close anything that has a game file open, then run Installer and Updater again.')
   }
 }
 Bar 30 'Backing up your old game files...'
 
-# 6. Copy the new game in. config.txt, players.txt, log.txt and SETUP-LOG.md are never copied over.
+# 5. Copy the new game in. config.txt, players.txt, log.txt and SETUP-LOG.md are never copied over.
 try { Copy-Tree $SRC $DEST $null @('config.txt', 'players.txt', 'log.txt', 'SETUP-LOG.md') } catch {
   Stop-WithMessage @('Something went wrong while copying (is a game file open in another program?).',
-    'Close Mix It Up, then run Installer and Updater again. Your old files are safe in:', $BAK)
+    'Close Lurk and Loot and Mix It Up, then run Installer and Updater again. Your old files are safe in:', $BAK)
 }
-if (-not (Test-Path -LiteralPath (Join-Path $DEST 'source\engine.cs'))) { Stop-WithMessage @('Copying failed. Close Mix It Up and run Installer and Updater again.') }
-Fix-Paths $DEST
+if (-not (Test-Path -LiteralPath (Join-Path $DEST 'source\engine.cs'))) { Stop-WithMessage @('Copying failed. Close Lurk and Loot and run Installer and Updater again.') }
+# The files for Mix It Up aren't needed any more. They are in the backup, so they move out of the game folder.
+# Anything the streamer added to these folders stays.
+if ($BAK) {
+  foreach ($pair in @(@('scripts', '*.cs'), @('mixitup-commands', '*.miucommand'))) {
+    try {
+      $dir = Join-Path $DEST $pair[0]
+      if (-not (Test-Path -LiteralPath $dir)) { continue }
+      Get-ChildItem -LiteralPath $dir -File -Filter $pair[1] | Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $BAK $pair[0]) $_.Name) } | Remove-Item -Force
+      if (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) { Remove-Item -LiteralPath $dir -Force }
+    } catch { }
+  }
+}
 # The Update button: next time, one double-click gets and installs the newest version.
 try { Write-UpdateButton $DEST } catch { }
 # v3.7.65 (a tidier folder): the game keeps its own files in the "data" folder. The game itself moves the heroes and
@@ -644,7 +607,6 @@ try {
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
   }
 } catch { }
-if ($runner) { try { Save-Runner $DEST $runner } catch { } }
 # v3.7.69: a zip install is always a released version, so the "test build" marker goes away (the game then
 # uploads its page and version number to the streamer's website again).
 foreach ($n in @('experimental.txt', 'checks\experimental.txt')) {
@@ -652,7 +614,7 @@ foreach ($n in @('experimental.txt', 'checks\experimental.txt')) {
 }
 Bar 55 'Copying the new game files...'
 
-# 7. Tell the overlay in OBS to refresh itself (overlays from 3.7.60 on watch this file).
+# 6. Tell the overlay in OBS to refresh itself (overlays from 3.7.60 on watch this file).
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stampText = 'window.dungeonOverlayStamp && window.dungeonOverlayStamp("' + $stamp + '");'
 [IO.File]::WriteAllText((Join-Path $DATA 'overlay\overlay-stamp.js'), $stampText)
@@ -662,7 +624,7 @@ $stampText = 'window.dungeonOverlayStamp && window.dungeonOverlayStamp("' + $sta
 if (-not $hadData) { [IO.File]::WriteAllText((Join-Path $DEST 'overlay-stamp.js'), $stampText) }
 Bar 62 'Telling the overlay to refresh...'
 
-# 8. The zip's fingerprint (v3.7.61). A zip can't hold its own fingerprint, so it's worked out here from the zip this
+# 7. The zip's fingerprint (v3.7.61). A zip can't hold its own fingerprint, so it's worked out here from the zip this
 #    folder was extracted from ("Extract All" puts the folder next to the zip) and saved as website\zip-fingerprint.txt.
 #    The website reads that file, so the fingerprint it shows always matches the zip that was installed.
 #    Only for the person who shares the game (see IsSharer); on anyone else's PC an old file is removed.
@@ -687,7 +649,7 @@ try {
   }
 } catch { }
 
-# 9. Upload the new website page (and the fingerprint) to the streamer's own Neocities site (only with a key in their config.txt).
+# 8. Upload the new website page (and the fingerprint) to the streamer's own Neocities site (only with a key in their config.txt).
 $cfg = Join-Path $DEST 'config.txt'
 $siteNote = ''; $siteTodo = ''
 if ($isUpdate) {
@@ -710,12 +672,12 @@ if ($isUpdate) {
 }
 Bar 75 'Updating your website...'
 
-# 10. Pack old backups (keeps the newest 10, the rest become one zip each).
+# 9. Pack old backups (keeps the newest 10, the rest become one zip each).
 $packed = 0
 if ($isUpdate) { try { $packed = Tidy-Backups $DEST } catch { } }
 Bar 86 'Tidying old backups...'
 
-# 11. Is a newer version out? (Just a note with where to get it. Nothing is downloaded.)
+# 10. Is a newer version out? (Just a note with where to get it. Nothing is downloaded.)
 $newerNote = ''
 if (-not $NoApps) {
   try {
@@ -734,18 +696,14 @@ if (-not $NoApps) {
 }
 Bar 93 'Checking for newer versions...'
 
-# 12. The update notes (new settings go into config.txt here).
+# 11. The update notes (new settings go into config.txt here).
 $extra = @(); $after = @()
-$onlyMiu = ''
-if ($script:usesProgram) { $onlyMiu = 'Only if you also use Mix It Up: ' }
-if ($changedCmds.Count -gt 0) {
-  $extra += ($onlyMiu + 'Import these commands again in Mix It Up (delete the old one first, then New Command > Import; the mixitup-commands folder opens for you): ' + ($changedCmds -join ', ') + '.')
-}
-if ($newCmds.Count -gt 0) {
-  $extra += ($onlyMiu + 'New in this version, not in your Mix It Up yet: ' + ($newCmds -join ', ') + '. Open START HERE - Setup Checklist.html, press Ctrl+F and search for its name to see what it does and how to add it.')
+if ($moving) {
+  $extra += 'The game now has its own program and no longer needs Mix It Up. Open Lurk and Loot (it is on your desktop) and click Sign in. Your heroes and settings are already in it.'
+  $extra += 'In Mix It Up, delete the old game commands and the Dungeon Portal timer. Each click is in "START HERE - Setup Checklist", under "Moving from Mix It Up".'
+  if ($miuStillOpen) { $extra += 'Close Mix It Up and open it again before you open Lurk and Loot.' }
 }
 if ($siteTodo) { $extra += $siteTodo }
-if ($miuStillOpen) { $extra += 'Restart Mix It Up (close it fully and open it again) so it loads the new game.' }
 if ($isUpdate -and (Ver $oldVer) -lt (Ver '3.7.60')) { $extra += "In OBS, right-click the overlay source, choose Properties, then 'Refresh cache of current page'. (Only this once: from now on the overlay refreshes itself after updates.)" }
 if ($siteNote) { $after += $siteNote }
 if ($packed -gt 0) { $after += "$packed old backup folder(s) in old-scripts were packed into zip files to save space (the newest $KeepBackups stay as folders)." }
@@ -756,44 +714,25 @@ Bar 100 'Done!'
 Write-Host ''
 Write-Host ''
 
-# 13. Finish.
-if ($isUpdate -and -not $closedMiu -and -not $miuStillOpen -and -not $script:usesProgram) { Write-Host "  Mix It Up was closed before the update, so it was left closed. It loads the new game the next time you open it." }
+# 12. Finish.
 if ($closedMiu -and $miuPath -and -not $NoApps) { try { Start-Process -FilePath $miuPath; Write-Host '  Mix It Up is starting again.' -ForegroundColor Green } catch { Write-Host '  Please open Mix It Up again.' -ForegroundColor Yellow } }
 if ($reopenProgram) { try { Start-Process -FilePath $programExe; Write-Host '  Lurk and Loot is starting again.' -ForegroundColor Green } catch { Write-Host '  Please open Lurk and Loot again.' -ForegroundColor Yellow } }
 Write-Host '  =====================  DONE!  =====================' -ForegroundColor Green
 Write-Host ''
 if ($isUpdate) {
   foreach ($l in $notes) { Write-Host "  $l" }
-  if ($changedCmds.Count -gt 0 -and -not $NoApps -and -not $script:usesProgram) { try { Start-Process -FilePath (Join-Path $DEST 'mixitup-commands') } catch { } }
   if (-not $NoApps) { try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + (Join-Path $DEST 'data\notes\UPDATE - what to do.txt') + '"') } catch { } }
-} elseif ($script:usesProgram) {
-  Write-Host "  The game is installed in: $DEST"
+} else { Write-Host "  The game is installed in: $DEST"; if ($newerNote) { Write-Host "  $newerNote" -ForegroundColor Yellow } }
+if ($moving -or -not $isUpdate) {
   Write-Host ''
   Set-UpProgram $programExe
   Write-Host ''
   Write-Host '  Next: Lurk and Loot opens now. Click Sign in, then follow the setup checklist in your browser.'
+  Write-Host '  Does Windows show a blue box first? Click More info, then Run anyway.'
   if (-not $NoApps) {
     try { Start-Process -FilePath (Join-Path $DEST 'START HERE - Setup Checklist.html') } catch { }
-    try { Start-Process -FilePath $programExe } catch { Write-Host "  Windows didn't open it. Double-click Lurk and Loot in the game folder. If Windows blocks it completely, use Mix It Up instead (see the checklist)." -ForegroundColor Yellow }
+    try { Start-Process -FilePath $programExe } catch { Write-Host "  Windows didn't open it. Double-click Lurk and Loot in the game folder." -ForegroundColor Yellow }
   }
-} else {
-  Write-Host "  The game is installed in: $DEST"
-  Write-Host ''
-  $apiOn = $false
-  if (-not $NoApps) {
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 'http://localhost:8911/api/v2/currency' | Out-Null; $apiOn = $true } catch { if ($_.Exception.Response) { $apiOn = $true } }
-  }
-  if ($apiOn) { Write-Host "  Mix It Up's Developer API is ON. Good." -ForegroundColor Green }
-  else {
-    Write-Host "  Mix It Up's Developer API is NOT reachable yet."
-    Write-Host "  That's normal if Mix It Up is closed or you haven't done Step 2 yet:"
-    Write-Host '  Mix It Up - menu - Services - Developer API - Connect.'
-  }
-  if ($newerNote) { Write-Host ''; Write-Host "  $newerNote" -ForegroundColor Yellow }
-  Write-Host ''
-  Write-Host '  Next: the setup checklist opens now in your browser.'
-  Write-Host '  Check off Step 1, then carry on from Step 2.'
-  if (-not $NoApps) { try { Start-Process -FilePath (Join-Path $DEST 'START HERE - Setup Checklist.html') } catch { } }
 }
 Write-Host ''
 Write-Host '  Next time a new version is out, just double-click "Update Lurk and Loot" in your MixItUpDungeon folder.'

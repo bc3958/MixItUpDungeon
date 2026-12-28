@@ -13,12 +13,21 @@ $port = Get-Random -Minimum 20000 -Maximum 40000
 $base = "http://localhost:$port/"
 $utf8 = New-Object Text.UTF8Encoding($false)
 
-$text = [IO.File]::ReadAllText($Updater)
-foreach ($pair in @(@('"https://api.github.com/repos/$ReleaseRepo/releases/latest"', "'${base}latest.json'"),
-    @('"https://github.com/$ReleaseRepo/releases/download/"', "'${base}dl/'"), @("'https://flamodungeon.neocities.org/'", "'$base'"))) {
-  if (-not $text.Contains($pair[0])) { throw "address not found: $($pair[0])" }
-  $text = $text.Replace($pair[0], $pair[1])
+. (Join-Path $PSScriptRoot 'pretend-program.ps1')
+$program = Join-Path $root 'program.exe'; New-Program $program 'New'
+
+function Use-LocalAddresses([string]$text) {
+  foreach ($pair in @(@('"https://api.github.com/repos/$ReleaseRepo/releases/latest"', "'${base}latest.json'"),
+      @('"https://github.com/$ReleaseRepo/releases/download/"', "'${base}dl/'"), @("'https://flamodungeon.neocities.org/'", "'$base'"))) {
+    if (-not $text.Contains($pair[0])) { throw "address not found: $($pair[0])" }
+    $text = $text.Replace($pair[0], $pair[1])
+  }
+  return $text
 }
+$text = Use-LocalAddresses ([IO.File]::ReadAllText($Updater))
+# The released updater: the one that friends click to get this version.
+$x = Join-Path $root 'released'; [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $x)
+$released = Use-LocalAddresses ([IO.File]::ReadAllText((Join-Path $x 'MixItUpDungeon/source/updater.ps1')))
 
 function Set-Version([string]$folder, [string]$v) {
   $e = Join-Path $folder 'source/engine.cs'
@@ -28,7 +37,7 @@ function Set-Version([string]$folder, [string]$v) {
 # The new release: the real zip with a higher version number and the new updater inside.
 function Make-Release([string]$v, [string]$name) {
   $d = Join-Path $root "rel-$name"; [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $d)
-  $g = Join-Path $d 'MixItUpDungeon'; Set-Version $g $v
+  $g = Join-Path $d 'MixItUpDungeon'; Set-Version $g $v; Convert-Download $g $program
   [IO.File]::WriteAllText((Join-Path $g 'source/updater.ps1'), $text, $utf8)
   New-Item -ItemType Directory -Force -Path (Join-Path $web 'dl') | Out-Null
   $z = Join-Path $web "dl/$name.zip"
@@ -40,12 +49,14 @@ function Publish([string]$v, [string]$file, [string]$gitHash, [string]$site, [st
   [IO.File]::WriteAllText((Join-Path $web 'latest.json'), "{`"tag_name`":`"v$v`",`"published_at`":`"2026-12-26T12:34:56Z`",`"assets`":[{`"name`":`"MixItUpDungeon.zip`",`"digest`":$dig,`"browser_download_url`":`"$prefix$file.zip`"}]}")
   [IO.File]::WriteAllText((Join-Path $web 'zip-fingerprint.txt'), $site)
 }
-function New-Game([string]$v, [string]$extraCfg = '') {
+# With -Released it has the updater from the released zip.
+function New-Game([string]$v, [string]$extraCfg = '', [switch]$Released) {
   $docs = Join-Path $root ('docs ' + [Guid]::NewGuid().ToString('N').Substring(0, 6)); $x = Join-Path $root ([Guid]::NewGuid().ToString('N'))
   [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $x)
   New-Item -ItemType Directory -Force -Path $docs | Out-Null
   $g = Join-Path $docs 'MixItUpDungeon'; Move-Item -LiteralPath (Join-Path $x 'MixItUpDungeon') -Destination $g
-  Set-Version $g $v; [IO.File]::WriteAllText((Join-Path $g 'source/updater.ps1'), $text, $utf8)
+  Set-Version $g $v; $own = $text; if ($Released) { $own = $script:released }
+  [IO.File]::WriteAllText((Join-Path $g 'source/updater.ps1'), $own, $utf8)
   New-Item -ItemType Directory -Force -Path (Join-Path $g 'data') | Out-Null
   [IO.File]::WriteAllText((Join-Path $g 'data/players.txt'), "hero`tTester`t42`r`n")
   [IO.File]::WriteAllText((Join-Path $g 'config.txt'), "PotionPrice=61`r`nChannelName=tester`r`n$extraCfg")
@@ -108,28 +119,19 @@ try {
     Check $c[0] ($o.Contains($c[3]) -and $script:code -eq $c[4] -and (Same $before (Snapshot $d))) $o
   }
 
-  # A normal update.
+  # A normal update, started with the released version's own updater.
   Publish '9.0.0' 'good' $h "9.0.0 $h"
-  $d = New-Game '3.7.68' "NeocitiesApiKey=TESTKEY123`r`n"; $g = Join-Path $d 'MixItUpDungeon'
+  $d = New-Game '3.7.69' "NeocitiesApiKey=TESTKEY123`r`n" -Released; $g = Join-Path $d 'MixItUpDungeon'
   $heroes = [IO.File]::ReadAllText((Join-Path $g 'data/players.txt')); $o = Run-Update $d
   $cfg = [IO.File]::ReadAllText((Join-Path $g 'config.txt')); $btn = Join-Path $g 'Update Lurk and Loot.bat'
   Check 'update installs the new version' ($script:code -eq 0 -and [IO.File]::ReadAllText((Join-Path $g 'source/engine.cs')).Contains('Version = "9.0.0"')) $o
+  Check 'the program is there, the old command files are not' ((Test-Path -LiteralPath (Join-Path $g 'Lurk and Loot.exe')) -and -not (Test-Path -LiteralPath (Join-Path $g 'mixitup-commands')) -and -not (Test-Path -LiteralPath (Join-Path $g 'scripts')) -and $o.Contains('In Mix It Up, delete the old game commands')) $o
   Check 'heroes are the same' ([IO.File]::ReadAllText((Join-Path $g 'data/players.txt')) -ceq $heroes) $o
   Check 'settings are kept' ($cfg.Contains('PotionPrice=61') -and $cfg.Contains('NeocitiesApiKey=TESTKEY123')) $o
   Check 'button is there' (Test-Path -LiteralPath $btn) $o
   $leak = @(Get-ChildItem -LiteralPath (Join-Path $g 'old-scripts') -Recurse -File | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains('TESTKEY123') })
   Check 'no backup holds the key' ($leak.Count -eq 0 -and -not $o.Contains('TESTKEY123')) $o
   $o = Run-Update $d; Check 'second click says up to date' ($o.Contains("You're up to date") -and $script:code -eq 0) $o
-
-  # A command file this PC never had is announced as new, a changed one as "import again".
-  $d = New-Game '3.7.68'; $cmds = Join-Path $d 'MixItUpDungeon/mixitup-commands'
-  Get-ChildItem -LiteralPath $cmds -File | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace('C:\\Users\\YOURNAME\\Documents\\MixItUpDungeon', (Join-Path $d 'MixItUpDungeon').Replace('\', '\\')), $utf8) }
-  Remove-Item -LiteralPath (Join-Path $cmds '05 Raid Reset (mods).miucommand')
-  $adv = Join-Path $cmds '03 Adventure.miucommand'; [IO.File]::WriteAllText($adv, [IO.File]::ReadAllText($adv) + ' ', $utf8)
-  $o = Run-Update $d; $again = @($o -split "`n" | Where-Object { $_ -match 'Import these commands again' }) -join ''; $fresh = @($o -split "`n" | Where-Object { $_ -match 'New in this version, not in' }) -join ''
-  Check 'changed command: import again' ($again.Contains(': 03 Adventure.') -and -not $again.Contains('05 Raid')) $o
-  Check 'new command: called new' ($fresh.Contains(': 05 Raid Reset (mods).')) $o
-  $f5 = [IO.File]::ReadAllText((Join-Path $cmds '05 Raid Reset (mods).miucommand')); Check 'new command: folder filled in' (-not $f5.Contains('YOURNAME')) $f5
 
   # overlay-big.html: backed up when the old game has one (a game without one must update fine too: every other case here).
   $d = New-Game '3.7.68'; $g = Join-Path $d 'MixItUpDungeon'; [IO.File]::WriteAllText((Join-Path $g 'overlay-big.html'), 'old big overlay'); $o = Run-Update $d
@@ -156,7 +158,7 @@ try {
   Check 'fresh game gets only the new button' (@(Get-ChildItem -LiteralPath $g -Filter 'Update*.bat').Count -eq 1) ''
   $d = New-Game '3.7.68'; $g = Join-Path $d 'MixItUpDungeon'; $ob = Join-Path $g 'Update Dungeon Raid.bat'; [IO.File]::WriteAllText($ob, $oldBtn); $o = Run-Update $d
   Check 'old button stays, new one is added' ($script:code -eq 0 -and [IO.File]::ReadAllText($ob) -ceq $oldBtn -and (Test-Path -LiteralPath (Join-Path $g 'Update Lurk and Loot.bat'))) $o
-  Check 'new name on screen' ($o.Contains('Lurk & Loot for Mix It Up') -and $o.Contains('Updating Lurk & Loot from 3.7.68') -and -not ($o -match '(Updating|Installing) Dungeon Raid')) $o
+  Check 'new name on screen' ($o.Contains('Lurk & Loot') -and -not $o.Contains('for Mix It Up') -and $o.Contains('Updating Lurk & Loot from 3.7.68') -and -not ($o -match '(Updating|Installing) Dungeon Raid')) $o
 
   # The sharer's own PC, website still behind.
   Publish '9.0.0' 'good' $h "3.7.67 $fake"
@@ -189,7 +191,7 @@ try {
     foreach ($ans in @('Y', 'N')) {
       $x = New-Game '3.7.68'; $src = Join-Path $root "first-$ans"; [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $web 'dl/good.zip'), $src)
       $ErrorActionPreference = 'Continue'
-      $o = (@($ans, '') | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $src 'MixItUpDungeon\source\updater.ps1') -Install (Join-Path $src 'MixItUpDungeon') -DocsOverride $x -NoApps 2>&1 | Out-String); $script:code = $LASTEXITCODE
+      $o = (@('N', $ans, '') | & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $src 'MixItUpDungeon\source\updater.ps1') -Install (Join-Path $src 'MixItUpDungeon') -DocsOverride $x -NoApps 2>&1 | Out-String); $script:code = $LASTEXITCODE
       $ErrorActionPreference = 'Stop'
       $lnk = Join-Path $x 'Update Lurk and Loot.lnk'; $has = Test-Path -LiteralPath $lnk
       Check "shortcut answer $ans" ($script:code -eq 0 -and $has -eq ($ans -eq 'Y')) $o
@@ -203,7 +205,7 @@ try {
   $real = ''; if ($onWin -and $env:GITHUB_ACTIONS -eq 'true') { $real = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'MixItUpDungeon' }
   if ($real -and -not (Test-Path -LiteralPath $real)) {
     New-Item -ItemType Directory -Force -Path (Split-Path $real) | Out-Null
-    $d = New-Game '3.7.68'; Move-Item -LiteralPath (Join-Path $d 'MixItUpDungeon') -Destination $real
+    $d = New-Game '3.7.69' -Released; Move-Item -LiteralPath (Join-Path $d 'MixItUpDungeon') -Destination $real
     [IO.File]::WriteAllText((Join-Path $real 'Update Dungeon Raid.bat'), $oldBtn)
     $n1 = Make-Release '9.0.0' 'click1'
     # robocopy skips a file with the same size and time. Two pretend releases made within 2 seconds (the step of times in a zip) would look the same to it.
@@ -217,15 +219,16 @@ try {
     function Click([string]$button, [string[]]$keys) {
       $ErrorActionPreference = 'Continue'; $r = ($keys | & cmd /c "`"$(Join-Path $real $button)`"" 2>&1 | Out-String); $script:code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'; return $r
     }
-    Publish '9.0.0' 'click1' $n1 "9.0.0 $n1"; $o = Click 'Update Dungeon Raid.bat' @('Y', '')
+    Publish '9.0.0' 'click1' $n1 "9.0.0 $n1"; $o = Click 'Update Dungeon Raid.bat' @('N', 'Y', '')
     Check 'click the old button: updates' ($script:code -eq 0 -and (Select-String -LiteralPath (Join-Path $real 'source\engine.cs') -SimpleMatch 'Version = "9.0.0"' -Quiet)) $o
     $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Update Lurk and Loot.lnk'
     Check 'desktop shortcut has the new name' (Test-Path -LiteralPath $lnk) $o
-    Publish '9.1.0' 'click2' $n2 "9.1.0 $n2"; $o = Click 'Update Lurk and Loot.bat' @('')
+    Publish '9.1.0' 'click2' $n2 "9.1.0 $n2"; $o = Click 'Update Lurk and Loot.bat' @('Y', '')   # the program is open now, so it asks
     Check 'click the new button: updates' ($script:code -eq 0 -and (Select-String -LiteralPath (Join-Path $real 'source\engine.cs') -SimpleMatch 'Version = "9.1.0"' -Quiet)) $o
     $o = Click 'Update Dungeon Raid.bat' @(''); Check 'old button again: up to date' ($o.Contains("You're up to date")) $o
     Check 'settings survive both clicks' ([IO.File]::ReadAllText((Join-Path $real 'config.txt')).Contains('PotionPrice=61')) ''
-    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # opened by the update notes on this throwaway machine
+    Check 'the program was closed for the update and is open again' (@(Get-Process 'Lurk and Loot' -ErrorAction SilentlyContinue).Count -eq 1) $o
+    Get-Process notepad, 'Lurk and Loot' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # opened by the update notes on this throwaway machine
   }
   Check 'no temporary files left' ((Temp-Left) -eq 0) ''
 } finally { Stop-Job $job; Remove-Job $job -Force; Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }

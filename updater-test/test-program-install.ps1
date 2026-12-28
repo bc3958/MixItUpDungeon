@@ -1,8 +1,9 @@
-# Tests the installer's choice between the Lurk and Loot program and Mix It Up. Real Windows only (GitHub's throwaway machine):
-# it starts and closes a pretend program and opens Notepad and a browser.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File test-program-install.ps1 -Zip <released zip> -Updater <new updater.ps1>
+# Tests installing the Lurk and Loot program and moving a v3.7.69 game out of Mix It Up. Real Windows only (GitHub's throwaway
+# machine): it starts and closes pretend programs and opens Notepad and a browser.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File test-program-install.ps1 -Zip <released v3.7.69 zip> -Updater <new updater.ps1>
 param([string]$Zip, [string]$Updater)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'pretend-program.ps1')
 $shell = (Get-Process -Id $PID).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) ('program test ' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -11,60 +12,84 @@ function Check([string]$name, [bool]$ok, [string]$out) {
   $script:n++
   if ($ok) { Write-Host "ok   $name" } else { $script:bad++; Write-Host "FAIL $name (exit $script:code)"; Write-Host $out }
 }
-# A pretend program: like the real one, it closes when the updater asks. $mark makes the old and the new one differ.
-function New-Program([string]$exe, [string]$mark) {
-  $code = @"
-using System.Threading;
-static class P { const string Mark = "$mark"; static void Main() { using (var e = new EventWaitHandle(false, EventResetMode.AutoReset, "LurkAndLootClose")) e.WaitOne(120000); System.GC.KeepAlive(Mark); } }
-"@ -replace 'class P', "class P$mark"
-  Add-Type -TypeDefinition $code -OutputAssembly $exe -OutputType WindowsApplication
-}
-# An extracted download with the new updater and a program in it.
-$new = Join-Path $root 'new'; [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $new)
-$src = Join-Path $new 'MixItUpDungeon'
-Copy-Item -LiteralPath $Updater -Destination (Join-Path $src 'source\updater.ps1') -Force
-New-Program (Join-Path $src 'Lurk and Loot.exe') 'New'
+# The released v3.7.69 download, and one made from it with the program and the new updater in it.
+$old = Join-Path $root 'old'; [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $old); $old = Join-Path $old 'MixItUpDungeon'
+$new = Join-Path $root 'new'; [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $new); $new = Join-Path $new 'MixItUpDungeon'
+$program = Join-Path $root 'program.exe'; New-Program $program 'New'
+Convert-Download $new $program
+Copy-Item -LiteralPath $Updater -Destination (Join-Path $new 'source\updater.ps1') -Force
+$e = Join-Path $new 'source\engine.cs'; [IO.File]::WriteAllText($e, ([IO.File]::ReadAllText($e) -replace 'string Version = "[0-9.]+"', 'string Version = "3.7.70"'))
+# The same download on a PC where Windows refuses the program: the file is no program at all, so starting it fails.
+$blocked = Join-Path $root 'blocked'; Copy-Item -LiteralPath $new -Destination $blocked -Recurse
+[IO.File]::WriteAllText((Join-Path $blocked 'Lurk and Loot.exe'), 'not a program')
+
 function New-Docs { $d = Join-Path $root ('docs ' + [Guid]::NewGuid().ToString('N').Substring(0, 6)); New-Item -ItemType Directory -Force -Path $d | Out-Null; return $d }
-function Install([string]$docs, [string[]]$answers, [switch]$Apps) {
-  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $src 'source\updater.ps1'), '-Install', $src, '-DocsOverride', $docs, '-NoPause')
+function Install([string]$from, [string]$docs, [string[]]$answers, [switch]$Apps) {
+  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $from 'source\updater.ps1'), '-Install', $from, '-DocsOverride', $docs, '-NoPause')
   if (-not $Apps) { $a += '-NoApps' }
   $ErrorActionPreference = 'Continue'
   $out = ($answers | & $shell @a 2>&1 | Out-String); $script:code = $LASTEXITCODE
   $ErrorActionPreference = 'Stop'
   return $out
 }
-function Runner([string]$docs) { $f = Join-Path $docs 'MixItUpDungeon\data\checks\runner.txt'; if (Test-Path -LiteralPath $f) { return [IO.File]::ReadAllText($f) } else { return '(none)' } }
+# A v3.7.69 game with a hero, a setting and an own script, installed by v3.7.69's own installer.
+function New-OldGame {
+  $d = New-Docs; Install $old $d @('') | Out-Null; $g = Join-Path $d 'MixItUpDungeon'
+  [IO.File]::WriteAllText((Join-Path $g 'data\players.txt'), "hero`tTester`t42`r`n")
+  [IO.File]::WriteAllText((Join-Path $g 'config.txt'), "PotionPrice=61`r`nChannelName=tester`r`n")
+  [IO.File]::WriteAllText((Join-Path $g 'scripts\my own script.cs'), '// mine')
+  return $d
+}
+function Snapshot([string]$docs) { return (Get-ChildItem -LiteralPath $docs -Recurse -File | ForEach-Object { $_.FullName + ' ' + (Hash $_.FullName) }) -join "`n" }
 function Hash([string]$f) { return (Get-FileHash -LiteralPath $f).Hash }
+function Running([string]$exe) { return @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe }) }
 
 try {
   # First install.
-  $d = New-Docs; $o = Install $d @('Y', 'N'); $lnk = Join-Path $d 'Lurk and Loot.lnk'
-  Check 'first install, program: remembered' ($script:code -eq 0 -and (Runner $d) -eq 'program' -and $o.Contains('Click Sign in') -and -not $o.Contains('Developer API')) $o
+  $d = New-Docs; $g = Join-Path $d 'MixItUpDungeon'; $o = Install $new $d @('N'); $lnk = Join-Path $d 'Lurk and Loot.lnk'
+  Check 'first install' ($script:code -eq 0 -and $o.Contains('Click Sign in') -and -not $o.Contains('Mix It Up') -and (Hash (Join-Path $g 'Lurk and Loot.exe')) -eq (Hash $program)) $o
   $target = ''; if (Test-Path -LiteralPath $lnk) { $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath }
-  Check 'first install, program: desktop shortcut works' ($target -and (Test-Path -LiteralPath $target) -and $target.EndsWith('Lurk and Loot.exe')) $target
-  $m = New-Docs; $o = Install $m @('N')
-  Check 'first install, Mix It Up: as before' ($script:code -eq 0 -and (Runner $m) -eq 'mixitup' -and $o.Contains('Developer API') -and -not (Test-Path -LiteralPath (Join-Path $m 'Lurk and Loot.lnk'))) $o
+  Check 'desktop shortcut works' ($target -and (Test-Path -LiteralPath $target) -and $target.EndsWith('Lurk and Loot.exe')) $target
 
-  # Updates.
-  $steps = Join-Path $src 'source\update-steps.txt'; [IO.File]::AppendAllText($steps, "`r`n9.0.0|mix|Import something again.`r`n")
-  $e = Join-Path $src 'source\engine.cs'; [IO.File]::WriteAllText($e, ([IO.File]::ReadAllText($e) -replace 'string Version = "[0-9.]+"', 'string Version = "9.0.0"'))
-  $o = Install $d @(''); Check 'update, program: Mix It Up steps are marked' ($script:code -eq 0 -and $o.Contains('Only if you also use Mix It Up: Import something again.')) $o
-  $o = Install $m @(''); Check 'update, Mix It Up: steps as before' ($script:code -eq 0 -and $o.Contains('1. Import something again.') -and -not $o.Contains('Only if you also')) $o
+  # Windows blocks the program.
+  $d = New-Docs; $o = Install $blocked $d @('N')
+  Check 'blocked, first install: nothing installed' ($script:code -eq 2 -and $o.Contains("doesn't let the Lurk and Loot program run") -and -not (Test-Path -LiteralPath (Join-Path $d 'MixItUpDungeon'))) $o
+  $d = New-OldGame; $before = Snapshot $d; $o = Install $blocked $d @('N')
+  Check 'blocked, v3.7.69 game: nothing changed' ($script:code -eq 2 -and $o.Contains('stays on 3.7.69') -and (Snapshot $d) -ceq $before) $o
+
+  # Moving a v3.7.69 game out of Mix It Up.
+  $g = Join-Path $d 'MixItUpDungeon'; $o = Install $new $d @('N')
+  Check 'move: installed, with the steps for it' ($script:code -eq 0 -and $o.Contains('from 3.7.69 to 3.7.70') -and $o.Contains('In Mix It Up, delete the old game commands') -and -not ($o -match 'Import')) $o
+  Check 'move: the program is there' ((Hash (Join-Path $g 'Lurk and Loot.exe')) -eq (Hash $program) -and (Test-Path -LiteralPath (Join-Path $d 'Lurk and Loot.lnk'))) $o
+  Check 'move: heroes and settings are the same' ([IO.File]::ReadAllText((Join-Path $g 'data\players.txt')) -ceq "hero`tTester`t42`r`n" -and [IO.File]::ReadAllText((Join-Path $g 'config.txt')).Contains('PotionPrice=61')) ''
+  $left = @(Get-ChildItem -LiteralPath $g -Recurse -File | Where-Object { $_.FullName -notmatch 'old-scripts' -and ($_.Extension -eq '.miucommand' -or $_.DirectoryName.EndsWith('\scripts')) } | ForEach-Object { $_.Name })
+  Check 'move: old files are gone, an own script stays' (($left -join ',') -eq 'my own script.cs') ($left -join ',')
+  $kept = @(Get-ChildItem -LiteralPath (Join-Path $g 'old-scripts') -Recurse -File -Filter '*.miucommand')
+  Check 'move: old files are in the backup' ($kept.Count -eq @(Get-ChildItem -LiteralPath (Join-Path $old 'mixitup-commands') -File).Count) "$($kept.Count)"
+  $o = Install $new $d @('')
+  Check 'next update: no more steps for Mix It Up' ($script:code -eq 0 -and -not $o.Contains('In Mix It Up, delete') -and -not $o.Contains('Start Lurk and Loot by itself')) $o
+
+  # Mix It Up is open while the game moves.
+  $d = New-OldGame; $g = Join-Path $d 'MixItUpDungeon'; $miu = Join-Path $root 'MixItUp.exe'; New-Program $miu 'Miu' -Window
+  $p = Start-Process -FilePath $miu -PassThru; Start-Sleep -Seconds 3
+  $o = Install $new $d @('Y', 'N') -Apps; Start-Sleep -Seconds 3
+  $again = Running $miu; $exe = Join-Path $g 'Lurk and Loot.exe'
+  Check 'move, Mix It Up open: closed and opened again' ($script:code -eq 0 -and $p.HasExited -and $again.Count -eq 1) $o
+  Check 'move: the program opens at the end' ((Running $exe).Count -eq 1) $o
+  $again | Stop-Process -Force
 
   # The program is open during an update.
-  $d = New-Docs; Install $d @('N') | Out-Null
-  $exe = Join-Path $d 'MixItUpDungeon\Lurk and Loot.exe'; Remove-Item -LiteralPath $exe; New-Program $exe 'Old'
-  $oldHash = Hash $exe; $p = Start-Process -FilePath $exe -PassThru; Start-Sleep -Seconds 2
-  $o = Install $d @('N') -Apps
-  Check 'open program, answer N: nothing changed' ($script:code -eq 2 -and -not $p.HasExited -and (Hash $exe) -eq $oldHash -and -not (Test-Path -LiteralPath (Join-Path $d 'MixItUpDungeon\old-scripts'))) $o
-  $o = Install $d @('Y') -Apps; Start-Sleep -Seconds 2
-  $now = @(Get-Process -Name 'Lurk and Loot' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })
-  Check 'open program, answer Y: closed, replaced, opened again' ($script:code -eq 0 -and $p.HasExited -and (Hash $exe) -ne $oldHash -and $now.Count -eq 1) $o
-  $kept = @(Get-ChildItem -LiteralPath (Join-Path $d 'MixItUpDungeon\old-scripts') -Recurse -File -Filter 'Lurk and Loot.exe')
+  $p = (Running $exe)[0]; $newer = Join-Path $root 'newer'; Copy-Item -LiteralPath $new -Destination $newer -Recurse
+  Remove-Item -LiteralPath (Join-Path $newer 'Lurk and Loot.exe'); New-Program (Join-Path $newer 'Lurk and Loot.exe') 'Newer'
+  $oldHash = Hash $exe; $backups = @(Get-ChildItem -LiteralPath (Join-Path $g 'old-scripts')).Count
+  $o = Install $newer $d @('N') -Apps
+  Check 'open program, answer N: nothing changed' ($script:code -eq 2 -and -not $p.HasExited -and (Hash $exe) -eq $oldHash -and @(Get-ChildItem -LiteralPath (Join-Path $g 'old-scripts')).Count -eq $backups) $o
+  $o = Install $newer $d @('Y') -Apps; Start-Sleep -Seconds 2
+  Check 'open program, answer Y: closed, replaced, opened again' ($script:code -eq 0 -and $p.HasExited -and (Hash $exe) -ne $oldHash -and (Running $exe).Count -eq 1) $o
+  $kept = @(Get-ChildItem -LiteralPath (Join-Path $g 'old-scripts') -Recurse -File -Filter 'Lurk and Loot.exe')
   Check 'old program is in the backup' ($kept.Count -eq 1 -and (Hash $kept[0].FullName) -eq $oldHash) ''
-  Check 'using the program is remembered' ((Runner $d) -eq 'program') (Runner $d)
 } finally {
-  Get-Process 'Lurk and Loot', notepad -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'notepad' -or $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-Process 'Lurk and Loot', MixItUp, notepad -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'notepad' -or $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Write-Host "$($script:n - $script:bad) of $($script:n) passed"
 if ($script:bad) { exit 1 }
