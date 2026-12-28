@@ -21,3 +21,11 @@ jobs:
       - name: Test with Windows PowerShell 5.1
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File updater-test\${{ matrix.test }}.ps1 -Zip "%RUNNER_TEMP%\game.zip" -Updater updater-test\updater.ps1
+  font:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Draw with the handwriting font
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File updater-test\test-font.ps1

@@ -1,7 +1,7 @@
 # A pretend Lurk and Loot for the installer tests: it answers --check, and else stays open until the updater asks it to close.
 # $mark makes two of them differ. With -Window it is a program with a window, which stands in for Mix It Up.
 function New-Program([string]$exe, [string]$mark, [switch]$Window) {
-  $wait = 'using (var e = new EventWaitHandle(false, EventResetMode.AutoReset, "LurkAndLootClose")) e.WaitOne(120000);'
+  $wait = 'using (var e = new EventWaitHandle(false, EventResetMode.AutoReset, "LurkAndLootClose")) { e.WaitOne(120000); e.Set(); }   /* the next open copy hears it too */'
   if ($Window) { $wait = 'System.Windows.Forms.Application.Run(new System.Windows.Forms.Form { Text = Mark });' }
   $code = @"
 using System.Threading;

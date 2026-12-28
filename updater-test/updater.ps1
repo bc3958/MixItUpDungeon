@@ -1,4 +1,4 @@
-# Lurk and Loot installer and updater (v3.7.70). "Installer and Updater.bat" runs:  updater.ps1 -Install <the extracted MixItUpDungeon folder>
+# Lurk and Loot installer and updater (v3.7.71). "Installer and Updater.bat" runs:  updater.ps1 -Install <the extracted MixItUpDungeon folder>
 # One window does everything: checks the files, checks that Windows lets the program run, closes and reopens the program
 # (asks first), backs up the old game files, copies the new ones, adds new settings to config.txt, uploads the new website
 # page to YOUR OWN Neocities site (only when your config.txt has your key; the key is never shown or copied anywhere),
@@ -12,10 +12,13 @@
 # "Update Lurk and Loot.bat" (the installer writes it into the game folder) runs:  updater.ps1 -Update
 # It downloads the newest released zip, checks its fingerprint in two places, and then runs that zip's own -Install.
 #
+# The Update button in the program runs:  updater.ps1 -Update -FromProgram
+# There is no console then. The program's own window shows what the lines that start with a mark say (see Tell).
+#
 # Older helper modes are kept:  -VersionOf <engine.cs>   -Dest/-Bak/-Old (update notes only)
 # Test switches: -DocsOverride <folder> (pretend Documents), -NoApps (skip other programs and the network), -NoPause.
 param([string]$Install, [string]$Dest, [string]$Bak, [string]$Old, [string]$VersionOf,
-      [switch]$Update, [string]$DocsOverride, [switch]$NoApps, [switch]$NoPause)
+      [switch]$Update, [switch]$FromProgram, [string]$DocsOverride, [switch]$NoApps, [switch]$NoPause)
 $ErrorActionPreference = 'Stop'
 # v3.7.64: no blue PowerShell progress box. Packing old backups and the web checks used to flash one over the window,
 # which looked alarming. The plain loading bar below is the only progress display.
@@ -93,6 +96,8 @@ function New-Shortcut([string]$folder, [string]$name, [string]$target, [string]$
   $s.Description = $about
   $s.Save()
 }
+# One line for the program's window. '@' = progress in percent and what is happening, '-' = a line to show, '?' = a question.
+function Tell([string]$mark, [string]$text) { [Console]::Out.WriteLine('@' + $mark + ' ' + $text); [Console]::Out.Flush() }
 # Does Windows let the program run at all? Some PCs (Smart App Control) block programs without a paid signature.
 # The program only says yes and closes again: no window, no files.
 function Test-Program([string]$exe) {
@@ -153,7 +158,14 @@ function Show-Bar {
   [Console]::Write("`r" + $line.PadRight(78))
 }
 # Moves the bar up to $to in small random jumps with random pauses. Never goes backwards.
+# For the program's window: the download fills the first part of its bar, the installer the rest.
+$InstallFrom = 45
 function Bar([int]$to, [string]$label) {
+  if ($FromProgram) {
+    if ($Install) { $to = $InstallFrom + [int]($to * (100 - $InstallFrom) / 100) }
+    Tell '@' "$to $label"
+    return
+  }
   if ($label) { $script:label = $label }
   $script:barOn = $true
   while ($script:pct -lt $to) {
@@ -166,6 +178,7 @@ function Bar([int]$to, [string]$label) {
   Show-Bar
 }
 function Stop-WithMessage([string[]]$lines) {
+  if ($FromProgram) { foreach ($l in $lines) { Tell '-' $l }; exit 2 }
   if ($script:barOn) { Write-Host '' }
   Write-Host ''
   foreach ($l in $lines) { Write-Host "  $l" -ForegroundColor Yellow }
@@ -365,6 +378,7 @@ if ($Update) {
   }
   $have = EngineVersion (Join-Path $game 'source\engine.cs')
   Write-Host "  You have version $have. Looking for a newer one..."
+  if ($FromProgram) { Bar 5 'Looking for the new version...' }
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
   # 1. The newest release on GitHub, with the fingerprint GitHub worked out for its zip.
@@ -377,6 +391,7 @@ if ($Update) {
   if ($ver -notmatch '^[0-9]+(\.[0-9]+){1,3}$') { Stop-WithMessage (@("The newest release on GitHub has no clear version number. Nothing was changed.") + $byHand) }
   if ((Ver $ver) -le (Ver $have)) {
     Write-Host ''
+    if ($FromProgram) { Tell '-' "$have is the newest version. Nothing was changed."; exit 0 }
     Write-Host "  You're up to date! ($have is the newest version.)" -ForegroundColor Green
     Write-Host ''
     if (-not $NoPause) { Read-Host '  Press Enter to close this window' | Out-Null }
@@ -409,6 +424,11 @@ if ($Update) {
       Write-Host "    Published:   $pubWhen (your PC's time)"
       Write-Host "    Fingerprint: $($gitHash.Substring(0, [Math]::Min(12, $gitHash.Length)))..."
       Write-Host '  If you published this version yourself, type its version number and press Enter: ' -NoNewline
+      if ($FromProgram) {
+        Tell '-' "Version $ver is on your GitHub page, published $pubWhen (your PC's time)."
+        Tell '-' "Fingerprint: $($gitHash.Substring(0, 12))..."
+        Tell '?' 'If you published this version yourself, type its version number:'
+      }
       $typed = ''
       try { if ([Console]::IsInputRedirected) { $typed = "$([Console]::In.ReadLine())" } else { $typed = "$(Read-Host)" } } catch { $typed = '' }
       $typed = $typed.Trim(); if ($typed.StartsWith('v') -or $typed.StartsWith('V')) { $typed = $typed.Substring(1) }
@@ -428,6 +448,7 @@ if ($Update) {
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $zip = Join-Path $tmp 'MixItUpDungeon.zip'
     Write-Host "  Downloading version $ver..."
+    if ($FromProgram) { Bar 12 "Downloading version $ver..." }
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -UserAgent 'dungeon-updater' -OutFile $zip $url }
     catch { $problem = @("The download didn't finish. Nothing was changed.", 'Check your internet and try again.') + $byHand }
     if (-not $problem -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() -ne $gitHash) {
@@ -435,6 +456,7 @@ if ($Update) {
     }
     if (-not $problem) {
       Write-Host '  Checked: this is the real file.' -ForegroundColor Green
+      if ($FromProgram) { Bar 38 'Checked: this is the real file. Unpacking it...' }
       $new = Join-Path $tmp 'MixItUpDungeon'   # next to the zip, like "Extract All" does
       try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -452,6 +474,7 @@ if ($Update) {
         if ($DocsOverride) { $a += @('-DocsOverride', $DocsOverride) }
         if ($NoApps) { $a += '-NoApps' }
         if ($NoPause) { $a += '-NoPause' }
+        if ($FromProgram) { $a += '-FromProgram' }
         & (Get-Process -Id $PID).Path @a
         $code = $LASTEXITCODE
       }
@@ -522,7 +545,8 @@ $reopenProgram = $false
 if ($isUpdate -and -not $NoApps) {
   $running = Get-Program $programExe
   if ($running.Count -gt 0) {
-    if (-not (Ask-YesNo 'Lurk and Loot is open. Close it now and open it again when the update is done?')) {
+    # The program's Update button has asked already, and waited until nobody was playing.
+    if (-not $FromProgram -and -not (Ask-YesNo 'Lurk and Loot is open. Close it now and open it again when the update is done?')) {
       Stop-WithMessage @('Lurk and Loot has to be closed for the update. Nothing was changed.', 'Run the update again when you are done streaming.')
     }
     if (-not (Close-Program $running)) { Stop-WithMessage @("Lurk and Loot didn't close. Nothing was changed.", 'Close it by hand, then run the update again.') }
@@ -689,7 +713,7 @@ if (-not $NoApps) {
       if ($latest -is [byte[]]) { $latest = [Text.Encoding]::UTF8.GetString($latest) }
       $latest = "$latest".Trim()
       if ($latest -match '^[0-9]+(\.[0-9]+)+$' -and (Ver $latest) -gt (Ver $newVer)) {
-        $newerNote = "A newer version ($latest) is already out. Double-click Update Lurk and Loot in your MixItUpDungeon folder to get it."
+        $newerNote = "A newer version ($latest) is already out. Click Update in Lurk and Loot to get it."
       }
     }
   } catch { }
@@ -719,6 +743,12 @@ if ($closedMiu -and $miuPath -and -not $NoApps) { try { Start-Process -FilePath 
 if ($reopenProgram) { try { Start-Process -FilePath $programExe; Write-Host '  Lurk and Loot is starting again.' -ForegroundColor Green } catch { Write-Host '  Please open Lurk and Loot again.' -ForegroundColor Yellow } }
 Write-Host '  =====================  DONE!  =====================' -ForegroundColor Green
 Write-Host ''
+if ($FromProgram) {
+  # The first lines name the backup folder. The window starts with what there is to do.
+  $show = $false
+  foreach ($l in $notes) { if ($l -ceq 'WHAT TO DO NOW') { $show = $true }; if ($show) { Tell '-' $l } }
+  exit 0
+}
 if ($isUpdate) {
   foreach ($l in $notes) { Write-Host "  $l" }
   if (-not $NoApps) { try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + (Join-Path $DEST 'data\notes\UPDATE - what to do.txt') + '"') } catch { } }
@@ -735,6 +765,6 @@ if ($moving -or -not $isUpdate) {
   }
 }
 Write-Host ''
-Write-Host '  Next time a new version is out, just double-click "Update Lurk and Loot" in your MixItUpDungeon folder.'
+Write-Host '  Next time a new version is out, just click Update in Lurk and Loot.'
 if (-not $NoPause) { Offer-Shortcut $DEST; Write-Host ''; Read-Host '  Press Enter to close this window' | Out-Null }
 exit 0

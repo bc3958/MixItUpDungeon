@@ -66,9 +66,9 @@ function Snapshot([string]$docs) {
   $o = @{}; Get-ChildItem -LiteralPath $docs -Recurse -File | ForEach-Object { $o[$_.FullName] = (Get-FileHash -LiteralPath $_.FullName).Hash }; return $o
 }
 function Same($a, $b) { if ($a.Count -ne $b.Count) { return $false }; foreach ($k in $a.Keys) { if ($a[$k] -ne $b[$k]) { return $false } }; return $true }
-function Run-Update([string]$docs, [string]$answers = '', [switch]$Pause) {
+function Run-Update([string]$docs, [string]$answers = '', [switch]$Pause, [switch]$FromProgram) {
   $u = Join-Path $docs 'MixItUpDungeon/source/updater.ps1'
-  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $u, '-Update', '-DocsOverride', $docs, '-NoApps'); if (-not $Pause) { $a += '-NoPause' }
+  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $u, '-Update', '-DocsOverride', $docs, '-NoApps'); if (-not $Pause) { $a += '-NoPause' }; if ($FromProgram) { $a += '-FromProgram' }
   $ErrorActionPreference = 'Continue'
   $out = ($answers | & $shell @a 2>&1 | Out-String); $script:code = $LASTEXITCODE
   $ErrorActionPreference = 'Stop'
@@ -179,6 +179,31 @@ try {
   Publish '9.0.0' 'good' $h "9.0.0 $fake"; $d = New-Game '3.7.68' $mine; $o = Run-Update $d '9.0.0'
   Check 'sharer, website disagrees' ($o.Contains('STOP: the download')) $o
 
+  # Started by the Update button in the program: only marked lines, no console questions.
+  function Marked([string]$o, [string]$mark) { return @($o -split "`r?`n" | Where-Object { $_.StartsWith("@$mark ") } | ForEach-Object { $_.Substring(3) }) }
+  Publish '9.0.0' 'good' $h "9.0.0 $h"
+  $d = New-Game '3.7.71'; Copy-Item -LiteralPath $program -Destination (Join-Path $d 'MixItUpDungeon/Lurk and Loot.exe'); $o = Run-Update $d -FromProgram
+  $steps = @(Marked $o '@' | ForEach-Object { [int]($_ -split ' ')[0] }); $said = @(Marked $o '-')
+  Check 'program: installs' ($script:code -eq 0 -and [IO.File]::ReadAllText((Join-Path $d 'MixItUpDungeon/source/engine.cs')).Contains('Version = "9.0.0"')) $o
+  Check 'program: progress only goes up and ends at 100' ($steps.Count -ge 10 -and $steps[-1] -eq 100 -and (($steps -join ' ') -eq (($steps | Sort-Object) -join ' '))) ($steps -join ' ')
+  Check 'program: the report starts with what to do and names no folder' ($said.Count -gt 1 -and $said[0] -eq 'WHAT TO DO NOW' -and -not ($said -join ' ').Contains($d)) $o
+  $o = Run-Update $d -FromProgram; Check 'program: up to date' ($script:code -eq 0 -and @(Marked $o '-')[0] -like '9.0.0 is the newest version*') $o
+  foreach ($c in @(@('wrong fingerprint', { Publish '9.0.0' 'good' $h "9.0.0 $fake" }, 'STOP: the download'), @('website down', { Remove-Item (Join-Path $web 'zip-fingerprint.txt') }, "hasn't confirmed it yet"), @('GitHub down', { Remove-Item (Join-Path $web 'latest.json') }, "Couldn't reach GitHub"))) {
+    & $c[1]; $d = New-Game '3.7.71'; $before = Snapshot $d; $o = Run-Update $d -FromProgram
+    Check "program: $($c[0])" ($script:code -eq 2 -and (@(Marked $o '-') -join ' ').Contains($c[2]) -and (Same $before (Snapshot $d))) $o
+  }
+  if ($onWin) {   # a program that Windows refuses to run: here it isn't one
+    $broken = Join-Path $root 'broken.exe'; [IO.File]::WriteAllText($broken, 'not a program'); $good = $program; $program = $broken
+    $b = Make-Release '9.0.0' 'blocked'; $program = $good; Publish '9.0.0' 'blocked' $b "9.0.0 $b"
+    $d = New-Game '3.7.71'; $before = Snapshot $d; $o = Run-Update $d -FromProgram
+    Check 'program: Windows blocks the new one' ($script:code -eq 2 -and $o.Contains("doesn't let the Lurk and Loot program run") -and (Same $before (Snapshot $d))) $o
+  }
+  Publish '9.0.0' 'good' $h "3.7.67 $fake"
+  $d = New-Game '3.7.71' $mine; $o = Run-Update $d '9.0.0' -FromProgram
+  Check 'program: the sharer types the version' ($script:code -eq 0 -and @(Marked $o '?').Count -eq 1 -and (@(Marked $o '-') -join ' ').Contains($h.Substring(0, 12))) $o
+  $d = New-Game '3.7.71' $mine; $before = Snapshot $d; $o = Run-Update $d '9.0.1' -FromProgram
+  Check 'program: a wrong number stops' ($script:code -eq 2 -and (Same $before (Snapshot $d))) $o
+
   # A copy of the game outside Documents.
   Publish '9.0.0' 'good' $h "9.0.0 $h"
   $d = New-Game '3.7.68'; $other = Join-Path $root 'elsewhere'; New-Item -ItemType Directory -Path $other | Out-Null
@@ -225,6 +250,18 @@ try {
     Check 'desktop shortcut has the new name' (Test-Path -LiteralPath $lnk) $o
     Publish '9.1.0' 'click2' $n2 "9.1.0 $n2"; $o = Click 'Update Lurk and Loot.bat' @('Y', '')   # the program is open now, so it asks
     Check 'click the new button: updates' ($script:code -eq 0 -and (Select-String -LiteralPath (Join-Path $real 'source\engine.cs') -SimpleMatch 'Version = "9.1.0"' -Quiet)) $o
+    # The Update button in the program, with two copies open (stream and playing alone), the way the program starts the updater: hidden, talking through pipes.
+    Start-Sleep -Seconds 4; $n3 = Make-Release '9.2.0' 'click3'; Publish '9.2.0' 'click3' $n3 "9.2.0 $n3"
+    Start-Process -FilePath (Join-Path $real 'Lurk and Loot.exe'); Start-Sleep -Seconds 2
+    $two = @(Get-Process 'Lurk and Loot' -ErrorAction SilentlyContinue).Count; $padBefore = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+    $info = New-Object Diagnostics.ProcessStartInfo (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'), ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $real 'source\updater.ps1') + '" -Update -FromProgram -NoPause')
+    $info.UseShellExecute = $false; $info.CreateNoWindow = $true; $info.WorkingDirectory = $real
+    $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($info); $errors = $p.StandardError.ReadToEndAsync(); $lines = $p.StandardOutput.ReadToEndAsync()
+    $ended = $p.WaitForExit(120000); $read = $lines.Wait(5000); $o = ''; if ($read) { $o = $lines.Result + $errors.Result }; $script:code = $p.ExitCode; Start-Sleep -Seconds 2
+    Check 'program button: updates while two copies are open' ($two -eq 2 -and $ended -and $script:code -eq 0 -and (Select-String -LiteralPath (Join-Path $real 'source\engine.cs') -SimpleMatch 'Version = "9.2.0"' -Quiet)) "$two open. $o"
+    Check 'program button: its output ends, although the program was opened again' $read ''
+    Check 'program button: one copy is open again, no Notepad' (@(Get-Process 'Lurk and Loot' -ErrorAction SilentlyContinue).Count -eq 1 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $padBefore) $o
     $o = Click 'Update Dungeon Raid.bat' @(''); Check 'old button again: up to date' ($o.Contains("You're up to date")) $o
     Check 'settings survive both clicks' ([IO.File]::ReadAllText((Join-Path $real 'config.txt')).Contains('PotionPrice=61')) ''
     Check 'the program was closed for the update and is open again' (@(Get-Process 'Lurk and Loot' -ErrorAction SilentlyContinue).Count -eq 1) $o
