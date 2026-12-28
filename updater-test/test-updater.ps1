@@ -138,7 +138,7 @@ try {
 
   # v3.7.70: a data folder with subfolders is backed up whole, and the notes go into data\notes.
   $d = New-Game '3.7.68'; $g = Join-Path $d 'MixItUpDungeon'
-  foreach ($n in 'saves', 'live', 'notes', 'checks') { New-Item -ItemType Directory -Force -Path (Join-Path $g "data/$n") | Out-Null }
+  foreach ($sub in 'saves', 'live', 'notes', 'checks') { New-Item -ItemType Directory -Force -Path (Join-Path $g "data/$sub") | Out-Null }
   [IO.File]::WriteAllText((Join-Path $g 'data/saves/shrines.txt'), 'my shrines'); [IO.File]::WriteAllText((Join-Path $g 'data/live/tick.txt'), 'tick')
   [IO.File]::WriteAllText((Join-Path $g 'data/notes/log.txt'), 'my log'); [IO.File]::WriteAllText((Join-Path $g 'data/checks/experimental.txt'), 'x')
   [IO.File]::WriteAllText((Join-Path $g 'data/CHANGELOG.md'), 'old notes'); [IO.File]::WriteAllText((Join-Path $g 'data/UPDATE - what to do.txt'), 'old steps')
