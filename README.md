@@ -1,42 +1,60 @@
-#  Mix It Up Dungeon Raid
+<p align="center">
+  <img src="images/banner.jpg" width="760" alt="Lurk &amp; Loot, a dungeon game for Twitch chat">
+</p>
 
-A chat game for Twitch streamers who use **Mix It Up** and **OBS**. Viewers join raids, fight bosses, go on adventures, collect gear and climb the leaderboard. Everything shows on stream as a paper-cut-out overlay.
+# Lurk & Loot
+
+A chat game for Twitch streamers. Viewers type `!join`, fight bosses together, go on adventures, collect gear and climb the leaderboard. Everything shows on stream in OBS as a paper cut-out overlay.
+
+**[⬇️ Download the newest version](../../releases/latest)** · **[See the website](https://flamodungeon.neocities.org/)**
+
+> **Lurk & Loot is the new name of Dungeon Raid.** Same game, same heroes. From v3.7.70 it runs in its own Windows program and no longer needs Mix It Up. The download is still called `MixItUpDungeon.zip`. That's correct.
+
+![A raid: five heroes fight Sir Totally Human, three goblins in one suit of armor](images/raid.jpg)
+
+## What's in it
+
+- **Raids:** a portal opens about every 20 minutes while you're live. Viewers have 60 seconds to join, then the party fights a boss.
+- **Eleven classes** with skill trees, and gear from Common to Relic.
+- **Adventures, fishing, duels, shrines** and a town with a shop, a tavern, a smithy and more.
+- **An admin panel** with a button for every mod command.
+- **Extras you can switch on:** your own website with a leaderboard, a full-screen overlay for breaks, and portals for bits or channel points (Affiliates and Partners).
+
+![The town between raids, with the shop, tavern, casino, smithy and cook](images/town.jpg)
 
 ## Download
 
-1. Click **[Releases](../../releases/latest)** (or the newest version on the right side of this page).
-2. Scroll down to **Assets** and click **`MixItUpDungeon.zip`**.
-   - **Don't** download *Source code (zip)* or *Source code (tar.gz)*. Those aren't the game package, and the installer won't work from them.
-3. *(Optional but smart)* Check the fingerprint. Under **Assets**, GitHub shows a **sha256:** code next to `MixItUpDungeon.zip`, and the release note lists it too. In File Explorer, open your **Downloads** folder, click the address bar, type `powershell` and press **Enter**. In the blue window, type `Get-FileHash MixItUpDungeon.zip` and press **Enter**. The long code under *Hash* must match. If it doesn't, don't use the file.
+You need Windows, OBS and a Twitch account.
 
-> Only download the game from this page. Never run a copy that someone sends you in chat or a DM. A changed copy could run anything on your PC.
+1. Open the **[newest release](../../releases/latest)**.
+2. Scroll down to **Assets** and click **`MixItUpDungeon.zip`**. Don't pick *Source code*: that isn't the game.
+3. *(Optional but smart)* Check the fingerprint. In File Explorer, open your **Downloads** folder, click the address bar, type `powershell` and press **Enter**. Type `Get-FileHash MixItUpDungeon.zip` and press **Enter**. The long code under *Hash* must match the **sha256** code next to the file on the release page. If it doesn't, don't use the file.
 
-## Install (first time)
+> [!WARNING]
+> Only download the game from this page. Never run a copy that someone sends you in chat or a DM.
 
-1. **Unblock the zip:** right-click `MixItUpDungeon.zip`, then click **Properties**. At the bottom, tick **Unblock** and click **OK**. If there's no Unblock box, that's fine.
-2. Right-click the zip, click **Extract All...**, then click **Extract**.
-3. In the folder that opens, double-click **`START HERE - Setup Checklist.html`**. It walks you through everything, step by step.
-4. Double-click **`Installer and Updater`**. It copies the game into your **Documents** folder.
-5. Follow the checklist: turn on Mix It Up's Developer API, import the 5 commands, add the overlay to OBS, and test with `!raidreset test`.
+## Install for the first time
 
-If Windows blocks the installer (Smart App Control), **don't** turn Smart App Control off. The checklist's section *"If Windows blocks the installer"* shows how to copy the folder by hand instead.
+1. Right-click `MixItUpDungeon.zip` and click **Properties**. Tick **Unblock** at the bottom and click **OK**. No Unblock box? That's fine.
+2. Right-click the zip, click **Extract All...**, then **Extract**.
+3. In the folder that opens, double-click **`START HERE - Setup Checklist.html`** and follow it. It takes about 5 minutes: install, sign in with Twitch, add the overlay to OBS, and test it.
 
-##  Update to a new version
+**Windows shows a warning?** The program has no paid signature, so Windows is careful with it. The checklist's section *If Windows blocks the installer* says what to do.
 
-1. Download the newest `MixItUpDungeon.zip` from **[Releases](../../releases/latest)** (under **Assets**, as above).
-2. Unblock it, extract it, and double-click **`Installer and Updater`**.
-3. Close Mix It Up and OBS when it asks. Your settings (`config.txt`), heroes (`players.txt`) and Neocities key are kept.
-4. Notepad opens **`UPDATE - what to do.txt`**. Do the steps in it. Usually you only restart Mix It Up and refresh the overlay in OBS. If it says to **import a command again**, delete that command in Mix It Up and import the named file from the `mixitup-commands` folder.
-5. Always restart Mix It Up after an update.
+## Update
 
-Every change is listed in `CHANGELOG.md` inside the zip.
+- **From v3.7.70 on:** when a new version is out, the Lurk and Loot window says so. Click **Update**.
+- **From v3.7.69:** double-click **Update Dungeon Raid** in your `MixItUpDungeon` folder. Then open **Lurk and Loot** from your desktop and sign in. The checklist's section *Moving from Mix It Up* shows which old commands to delete.
+- **From an older version:** download the newest zip, unblock and extract it, and double-click **Installer and Updater**.
 
-##  Help
+Your heroes, settings and website key are kept. Every change is listed in `CHANGELOG.md` inside the zip.
 
-- Open `START HERE - Setup Checklist.html` and look at **Troubleshooting** near the bottom.
-- In chat, `!raidreset diag` runs a health check and `!raidreset test` runs the self-test.
+## Help
+
+- Type `!raidreset diag` in your chat. It checks your setup and says what to fix.
+- Look at **Troubleshooting** near the bottom of the setup checklist.
 - Still stuck? Ask in the Discord where you found this link.
 
-##  Your keys stay yours
+## Your keys stay yours
 
-The zip never contains anyone's Neocities API key or passwords. If you set up the optional stats website, you put **your own** key in your own `config.txt`. Never share that file.
+The zip never contains anyone's keys or passwords. If you set up the optional website, your own key stays in your own `config.txt`. Never share that file.
